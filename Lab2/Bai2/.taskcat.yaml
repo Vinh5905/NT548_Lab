@@ -1,0 +1,12 @@
+project:
+  name: nt548-bai2
+  regions:
+    - ap-southeast-1
+
+tests:
+  infra:
+    template: cloudformation/packaged-template.yaml
+    parameters:
+      AmiId: '$[taskcat_ssm_/aws/service/canonical/ubuntu/server/noble/stable/current/amd64/hvm/ebs-gp3/ami-id]'
+      SshCidr: '$[taskcat_ssm_/nt548/lab2/ssh-cidr]'
+      SshPublicKey: '$[taskcat_ssm_/nt548/lab2/ssh-public-key]'

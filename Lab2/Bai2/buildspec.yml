@@ -1,0 +1,29 @@
+version: 0.2
+
+env:
+  shell: bash
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+    commands:
+      - python -m pip install 'setuptools==80.9.0' 'cfn-lint==1.61.0' 'taskcat==0.9.58'
+
+  build:
+    commands:
+      - cd "$CODEBUILD_SRC_DIR/Lab2/Bai2"
+      - >-
+        aws cloudformation package
+        --region ap-southeast-1
+        --template-file cloudformation/template.yaml
+        --s3-bucket nt548-lab2-tfstate-947856326077-ap-southeast-1
+        --s3-prefix nt548/lab2/cloudformation
+        --output-template-file cloudformation/packaged-template.yaml
+      - cfn-lint --regions ap-southeast-1 -- cloudformation/packaged-template.yaml cloudformation/modules/*.yaml
+      - taskcat test run --input-file .taskcat.yaml --test-names infra
+
+artifacts:
+  base-directory: Lab2/Bai2/cloudformation
+  files:
+    - packaged-template.yaml
