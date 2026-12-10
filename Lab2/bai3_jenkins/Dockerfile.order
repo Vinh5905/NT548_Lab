@@ -1,0 +1,9 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY services/order_service/requirements.txt ./requirements.txt
+RUN python -m pip install --no-cache-dir -r requirements.txt
+COPY services/__init__.py ./services/__init__.py
+COPY services/order_service/ ./services/order_service/
+ENV HOST=0.0.0.0 PORT=5002
+EXPOSE 5002
+CMD ["python", "-u", "-m", "services.order_service.run"]
