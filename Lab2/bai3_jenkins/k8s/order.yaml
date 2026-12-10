@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab02-3-order
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: lab02-3-order
+  template:
+    metadata:
+      labels:
+        app: lab02-3-order
+    spec:
+      containers:
+        - name: order
+          image: lab02_3-order-service:local
+          imagePullPolicy: Never
+          env:
+            - name: USER_SERVICE_URL
+              value: http://lab02-3-user:5001
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "250m"
+              memory: "128Mi"
+          ports:
+            - name: http
+              containerPort: 5002
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            timeoutSeconds: 3
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab02-3-order
+spec:
+  type: ClusterIP
+  selector:
+    app: lab02-3-order
+  ports:
+    - name: http
+      port: 5002
+      targetPort: http
