@@ -10,6 +10,8 @@ pipeline {
     environment {
         IMAGE_TAG = "ci-${env.BUILD_NUMBER}"
         KUBE_NAMESPACE = 'lab02-3'
+        SONAR_HOST_URL = 'http://lab02-3-sonarqube:9000'
+        SONAR_SCANNER_IMAGE = 'sonarsource/sonar-scanner-cli@sha256:8bb84373f00346f9a579adb7ccb2999f8cd050ab7167fa9ae08a16069de03c84'
     }
 
     stages {
@@ -34,10 +36,31 @@ pipeline {
                     .venv/bin/python -m pytest -v --junitxml=reports/pytest.xml \\
                         --cov --cov-report=xml:reports/coverage.xml
                 '''
+                archiveArtifacts 'reports/coverage.xml'
             }
             post {
                 always {
                     junit 'reports/pytest.xml'
+                }
+            }
+        }
+
+        stage('SonarQube Quality Gate') {
+            steps {
+                withCredentials([string(credentialsId: 'lab02-3-sonar-token', variable: 'SONAR_TOKEN')]) {
+                    sh '''
+                        set -eu
+                        set +x
+                        test -s reports/coverage.xml
+                        docker run --rm --network lab02-3-sonar \\
+                            --user "$(id -u):$(id -g)" \\
+                            --env SONAR_HOST_URL --env SONAR_TOKEN \\
+                            --env SONAR_USER_HOME=/tmp/.sonar \\
+                            --mount "type=bind,source=$WORKSPACE,target=/usr/src" \\
+                            "$SONAR_SCANNER_IMAGE" \\
+                            -Dsonar.buildString="$BUILD_TAG" \\
+                            -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300
+                    '''
                 }
             }
         }
