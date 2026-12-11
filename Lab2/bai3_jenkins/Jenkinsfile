@@ -3,11 +3,12 @@ pipeline {
 
     options {
         disableConcurrentBuilds()
+        skipDefaultCheckout()
+        timeout(time: 20, unit: 'MINUTES')
     }
 
     environment {
         IMAGE_TAG = "ci-${env.BUILD_NUMBER}"
-        KUBE_CONTEXT = 'docker-desktop'
         KUBE_NAMESPACE = 'lab02-3'
     }
 
@@ -15,100 +16,82 @@ pipeline {
         stage('Checkout') {
             steps {
                 deleteDir()
-                powershell '''
-                    $ErrorActionPreference = 'Stop'
-                    if (-not $env:LAB_REPO) {
-                        throw 'Set LAB_REPO before starting Jenkins.'
-                    }
-
-                    git clone --no-local --single-branch --branch main "$env:LAB_REPO" .
-                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-                    git log -1 --oneline
-                    exit $LASTEXITCODE
-                '''
+                checkout scm
+                sh 'git log -1 --oneline'
             }
         }
 
         stage('Test Flask APIs') {
             steps {
-                dir('Lab2/bai3_jenkins') {
-                    powershell '''
-                        $ErrorActionPreference = 'Stop'
-                        uv venv --python 3.11 .venv
-                        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-                        $python = Join-Path $PWD.Path '.venv/Scripts/python.exe'
-                        uv pip install --python $python -r services/user_service/requirements.txt -r services/order_service/requirements.txt -r requirements-test.txt
-                        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-                        & $python -m pytest -v --junitxml=reports/pytest.xml
-                        exit $LASTEXITCODE
-                    '''
-                }
+                sh '''
+                    set -eu
+                    python3 -m venv .venv
+                    .venv/bin/python -m pip install \\
+                        -r services/user_service/requirements.txt \\
+                        -r services/order_service/requirements.txt \\
+                        -r requirements-test.txt
+                    mkdir -p reports
+                    .venv/bin/python -m pytest -v --junitxml=reports/pytest.xml
+                '''
             }
             post {
                 always {
-                    junit testResults: 'Lab2/bai3_jenkins/reports/pytest.xml',
-                          allowEmptyResults: true
+                    junit 'reports/pytest.xml'
                 }
             }
         }
 
         stage('Build Docker Images') {
             steps {
-                dir('Lab2/bai3_jenkins') {
-                    powershell '''
-                        docker build -f Dockerfile.user -t "lab02_3-user-service:$env:IMAGE_TAG" .
-                        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-                        docker build -f Dockerfile.order -t "lab02_3-order-service:$env:IMAGE_TAG" .
-                        exit $LASTEXITCODE
-                    '''
-                }
+                sh '''
+                    set -eu
+                    docker build --progress=plain -f Dockerfile.user -t "lab02_3-user-service:$IMAGE_TAG" .
+                    docker build --progress=plain -f Dockerfile.order -t "lab02_3-order-service:$IMAGE_TAG" .
+                    docker image ls "lab02_3-*-service:$IMAGE_TAG"
+                '''
             }
         }
 
-        stage('Deploy to Kubernetes') {
+        stage('Import Images to K3s') {
             steps {
-                dir('Lab2/bai3_jenkins') {
-                    powershell '''
-                        $ErrorActionPreference = 'Stop'
+                sh 'sudo -n /usr/local/sbin/nt548-jenkins-k3s import "$IMAGE_TAG"'
+            }
+        }
 
-                        @(
-                            'apiVersion: kustomize.config.k8s.io/v1beta1'
-                            'kind: Kustomization'
-                            'resources:'
-                            '  - user.yaml'
-                            '  - order.yaml'
-                            'images:'
-                            '  - name: lab02_3-user-service'
-                            "    newTag: $env:IMAGE_TAG"
-                            '  - name: lab02_3-order-service'
-                            "    newTag: $env:IMAGE_TAG"
-                        ) | Set-Content -LiteralPath 'k8s/kustomization.yaml' -Encoding ascii
-
-                        kubectl --context $env:KUBE_CONTEXT apply -f k8s/namespace.yaml
-                        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-                        kubectl --context $env:KUBE_CONTEXT -n $env:KUBE_NAMESPACE apply -k k8s
-                        exit $LASTEXITCODE
-                    '''
-                }
+        stage('Deploy to K3s') {
+            steps {
+                sh '''
+                    set -eu
+                    mkdir -p .k8s-ci
+                    cp k8s/user.yaml k8s/order.yaml .k8s-ci/
+                '''
+                writeFile file: '.k8s-ci/kustomization.yaml', text: """apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ${env.KUBE_NAMESPACE}
+resources:
+  - user.yaml
+  - order.yaml
+images:
+  - name: lab02_3-user-service
+    newTag: ${env.IMAGE_TAG}
+  - name: lab02_3-order-service
+    newTag: ${env.IMAGE_TAG}
+"""
+                sh '''
+                    set -eu
+                    kubectl -n "$KUBE_NAMESPACE" apply --dry-run=server -k .k8s-ci
+                    kubectl -n "$KUBE_NAMESPACE" apply -k .k8s-ci
+                '''
             }
         }
 
         stage('Verify Rollout') {
             steps {
-                powershell '''
-                    kubectl --context $env:KUBE_CONTEXT -n $env:KUBE_NAMESPACE rollout status deployment/lab02-3-user --timeout=120s
-                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-                    kubectl --context $env:KUBE_CONTEXT -n $env:KUBE_NAMESPACE rollout status deployment/lab02-3-order --timeout=120s
-                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-                    kubectl --context $env:KUBE_CONTEXT -n $env:KUBE_NAMESPACE get deployments,pods,services
-                    exit $LASTEXITCODE
+                sh '''
+                    set -eu
+                    kubectl -n "$KUBE_NAMESPACE" rollout status deployment/lab02-3-user --timeout=180s
+                    kubectl -n "$KUBE_NAMESPACE" rollout status deployment/lab02-3-order --timeout=180s
+                    kubectl -n "$KUBE_NAMESPACE" get deployments,pods,services
                 '''
             }
         }
