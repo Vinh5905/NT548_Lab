@@ -31,7 +31,8 @@ pipeline {
                         -r services/order_service/requirements.txt \\
                         -r requirements-test.txt
                     mkdir -p reports
-                    .venv/bin/python -m pytest -v --junitxml=reports/pytest.xml
+                    .venv/bin/python -m pytest -v --junitxml=reports/pytest.xml \\
+                        --cov --cov-report=xml:reports/coverage.xml
                 '''
             }
             post {
