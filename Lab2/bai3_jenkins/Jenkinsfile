@@ -57,7 +57,10 @@ pipeline {
                             --env SONAR_HOST_URL --env SONAR_TOKEN \\
                             --env SONAR_USER_HOME=/tmp/.sonar \\
                             --mount "type=bind,source=$WORKSPACE,target=/usr/src" \\
+                            --workdir /usr/src \\
                             "$SONAR_SCANNER_IMAGE" \\
+                            -Dsonar.projectBaseDir=/usr/src \\
+                            -Dsonar.working.directory=/usr/src/.scannerwork \\
                             -Dsonar.buildString="$BUILD_TAG" \\
                             -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300
                     '''
