@@ -12,3 +12,28 @@ crash.*.log
 
 # macOS metadata
 .DS_Store
+
+# Local lab files
+/.local/
+
+# Python and test output
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+/Lab2/bai3_jenkins/reports/
+
+# Generated CI and Terraform files
+.scannerwork/
+.k8s-ci/
+*.tfplan
+
+# Local environment
+.env
+.env.*
+!.env.example
