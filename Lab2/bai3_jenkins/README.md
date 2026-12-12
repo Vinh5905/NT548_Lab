@@ -8,6 +8,25 @@ Hai service mẫu chạy trên K3s một node tại EC2 Ubuntu 24.04 ở Singapo
 
 Mã ứng dụng lấy từ [Flask Microservices API](https://github.com/nikamurkaa/flask-microservices-api). Giữ [giấy phép MIT gốc](LICENSE) khi phân phối mã. Dockerfile, bộ test, Terraform, manifest và pipeline được bổ sung cho bài lab.
 
+## Kiến trúc và trạng thái bài lab
+
+```mermaid
+flowchart LR
+  A[Git mirror trên EC2] --> B[Jenkins]
+  B --> C[pytest và coverage]
+  C --> D[SonarQube Quality Gate]
+  D -->|Đạt| E[Docker build]
+  E --> F[Amazon ECR]
+  B -->|Triển khai và kiểm tra rollout| G[K3s]
+  F -->|K3s kéo image| G
+  G --> H[Order Service]
+  H --> I[User Service]
+```
+
+Build #5 trên EC2 hoàn thành 7 stage trong khoảng 100 giây. Cả 4 test đều đạt, coverage toàn dự án là 79,4%. Quality Gate kiểm tra một điều kiện và ghi nhận 0 vi phạm mới. Sau khi thu minh chứng, nhóm đã xóa EC2, đĩa gốc và các image trên ECR. Hai kho ECR được giữ trống. Tag `ci-5` bên dưới là ví dụ từ lần chạy này.
+
+Khi dựng lại trên cùng tài khoản, dùng đúng state local cũ và kiểm tra các tài nguyên còn tồn tại trong plan. Không áp dụng lại plan cũ. Nếu thiếu state mà mạng hoặc IAM role cũ vẫn tồn tại, hãy đối chiếu và nhập tài nguyên vào state trước khi tạo mới. Dùng lại các kho ECR có sẵn bằng cách bỏ qua vòng lặp tạo kho ở mục 2 và giữ phần khai báo biến. Tạo lại Jenkins Credentials, token SonarQube và mật khẩu mới trên máy mới. Chỉ cho phép mã nguồn đã duyệt chạy trong job vì Jenkins có quyền dùng Docker trên EC2.
+
 ## 1. Tạo EC2 và kết nối Session Manager
 
 Cài Git, Terraform từ `1.10`, AWS CLI v2 có `aws login` và Session Manager plugin trên máy quản trị. Dùng một AWS profile có quyền triển khai [stack Terraform của Câu 3](infra/versions.tf). Stack tạo EC2 Ubuntu x86_64, instance profile `lab02-3-ec2-ssm` và mạng của EC2. Security Group chỉ có outbound TCP 80/443. [AWS CLI login](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html) · [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)
@@ -335,14 +354,14 @@ Jenkinsfile dùng thư mục Câu 3 làm gốc workspace. Trên EC2, clone repo 
 
 ```bash
 git archive --format=tar.gz -o "$HOME/lab02-3-source.tar.gz" HEAD:Lab2/bai3_jenkins -- \
-  Jenkinsfile Dockerfile.user Dockerfile.order LICENSE .coveragerc \
+  Jenkinsfile Dockerfile.user Dockerfile.order LICENSE .dockerignore .coveragerc \
   requirements-test.txt sonar-project.properties services tests k8s k8s-aws
 ```
 
 ```powershell
 $archive = Join-Path (Resolve-Path '.local/Lab02').Path 'cau3-source.tar.gz'
 git archive --format=tar.gz -o $archive 'HEAD:Lab2/bai3_jenkins' -- `
-    Jenkinsfile Dockerfile.user Dockerfile.order LICENSE .coveragerc `
+    Jenkinsfile Dockerfile.user Dockerfile.order LICENSE .dockerignore .coveragerc `
     requirements-test.txt sonar-project.properties services tests k8s k8s-aws
 if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
 $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLower()
@@ -413,7 +432,7 @@ Trong Jenkins, chọn **New Item**, đặt tên `lab02-3-flask`, chọn loại *
 | Branch Specifier | `*/main` |
 | Script Path | `Jenkinsfile` |
 
-Chọn **Build Now** và mở **Console Output**. Pipeline chạy checkout, pytest, SonarQube Quality Gate, Docker build, push ECR, apply Kustomize và verify rollout. Jenkins sinh `.k8s-ci` trong workspace từ hai manifest ở `k8s/` và đặt URI ECR có tag `ci-<BUILD_NUMBER>`. Khi dùng lại hai repository ECR có sẵn, giữ job và lịch sử build hiện có. Nếu tạo job mới, dùng **Manage Jenkins → Script Console** để đặt số build tiếp theo lớn hơn số lớn nhất trong các tag `ci-*` hiện có. Ví dụ, chạy `jenkins.model.Jenkins.get().getItemByFullName('lab02-3-flask').updateNextBuildNumber(5)` khi `ci-4` là tag lớn nhất. [Mã pipeline](Jenkinsfile) · [Tham số Quality Gate](https://docs.sonarsource.com/sonarqube-community-build/analyzing-source-code/analysis-parameters/parameters-not-settable-in-ui)
+Chọn **Build Now** và mở **Console Output**. Pipeline chạy checkout, pytest, SonarQube Quality Gate, Docker build, push ECR, apply Kustomize và verify rollout. Jenkins sinh `.k8s-ci` trong workspace từ hai manifest ở `k8s/` và đặt URI ECR có tag `ci-<BUILD_NUMBER>`. Khi dùng lại hai repository ECR có sẵn, giữ job và lịch sử build hiện có. Nếu tạo job mới, dùng **Manage Jenkins → Script Console** để đặt số build tiếp theo lớn hơn số lớn nhất trong các tag `ci-*` hiện có. Ví dụ, chạy `jenkins.model.Jenkins.get().getItemByFullName('lab02-3-flask').updateNextBuildNumber(6)` khi `ci-5` là tag lớn nhất. [Mã pipeline](Jenkinsfile) · [Tham số Quality Gate](https://docs.sonarsource.com/sonarqube-community-build/analyzing-source-code/analysis-parameters/parameters-not-settable-in-ui)
 
 ## 7. Chạy mã nguồn và kiểm tra triển khai
 
@@ -433,10 +452,10 @@ curl -i http://127.0.0.1:15501/health
 curl -i http://127.0.0.1:15502/ready
 ```
 
-Sau khi Jenkins chạy thành công, xác nhận hai image trên ECR, hai Deployment sẵn sàng và hai Pod đã dùng image của build vừa chạy. Thay `ci-4` bằng tag cần kiểm tra. Kiểm tra sự kiện `Pulled` ngay sau rollout vì Kubernetes lưu sự kiện trong thời gian giới hạn.
+Sau khi Jenkins chạy thành công, xác nhận hai image trên ECR, hai Deployment sẵn sàng và hai Pod đã dùng image của build vừa chạy. Thay `ci-5` bằng tag cần kiểm tra. Kiểm tra sự kiện `Pulled` ngay sau rollout vì Kubernetes lưu sự kiện trong thời gian giới hạn.
 
 ```bash
-tag=ci-4
+tag=ci-5
 for repo in nt548/lab02-3-user nt548/lab02-3-order; do
   aws ecr describe-images --region ap-southeast-1 --repository-name "$repo" \
     --image-ids "imageTag=$tag" --query 'imageDetails[0].{Tags:imageTags,Digest:imageDigest}'
@@ -468,6 +487,25 @@ curl -i -H 'Content-Type: application/json' \
   http://127.0.0.1:15002/orders
 ```
 
-Hai GET trả `200 OK`. `/ready` chứa `"user-service":"reachable"`. POST đơn hàng trả `201 Created` với `user_id`, tên và email của user vừa tạo. Build #4 đã báo `SUCCESS`, Quality Gate `PASSED` và kubelet ghi nhận kéo cả hai image `ci-4` từ ECR.
+Hai GET trả `200 OK`. `/ready` chứa `"user-service":"reachable"`. POST đơn hàng trả `201 Created` với `user_id`, tên và email của user vừa tạo. Build #5 đã báo `SUCCESS`, Quality Gate `PASSED` và kubelet ghi nhận kéo cả hai image `ci-5` từ ECR.
 
 Khi nghỉ, có thể dừng EC2 qua Console hoặc `aws ec2 stop-instances --instance-ids <instance-id> --region ap-southeast-1 --profile nt548-personal`. EBS và image ECR vẫn được lưu, nên chi phí lưu trữ có thể tiếp tục. [Dừng và bật lại EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/Stop_Start.html) · [Giá Amazon ECR](https://aws.amazon.com/ecr/pricing/)
+
+## 8. Dọn tài nguyên sau khi hoàn thành
+
+1. Lưu log, ảnh và kết quả test cần nộp. Dừng job đang chạy và đóng các phiên port-forward. Kiểm tra đúng tài khoản bằng `aws sts get-caller-identity` với từng profile và xác nhận vùng Singapore.
+2. Nếu chỉ tạm nghỉ, dừng EC2. Đĩa EBS và image ECR vẫn được lưu. Nếu kết thúc lab, kiểm tra tag và digest trong từng kho ở mục 2 bằng `aws ecr describe-images`. Trong ECR Console, xóa các image thuộc lab, kể cả manifest không gắn tag còn lại của các build đó. Kiểm tra lại bằng `aws ecr list-images` cho từng kho. Không xóa image của nhóm khác.
+3. Nếu muốn gỡ toàn bộ stack, kiểm tra inline policy `NT548-Lab02-Cau3-ECR-PushPull` trên role `lab02-3-ec2-ssm`. Policy được tạo ngoài Terraform ở mục 2. Chỉ gỡ policy này khi role không còn được sử dụng và đã xác nhận đúng tài khoản.
+4. Từ gốc repo, dùng profile có quyền gỡ stack. Kiểm tra danh sách tài nguyên trước khi xác nhận. Việc hủy EC2 sẽ xóa cả đĩa gốc chứa dữ liệu Jenkins, SonarQube và K3s.
+
+```powershell
+Push-Location 'Lab2/bai3_jenkins/infra'
+terraform init
+terraform state list
+terraform plan -destroy
+# Chỉ chạy sau khi đã duyệt phạm vi xóa
+terraform destroy
+Pop-Location
+```
+
+5. Kiểm tra lại EC2, EBS, snapshot, Elastic IP và ECR tại Singapore. Giữ state trong thư mục local được Git bỏ qua. Không đưa file state, plan, token, mật khẩu hay kubeconfig vào repo.
