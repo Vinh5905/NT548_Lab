@@ -1,0 +1,12 @@
+# Both Dockerfiles only copy the Flask packages.
+**
+!services/
+!services/**
+**/__pycache__/
+**/*.py[cod]
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+**/.venv/
+**/.git/
