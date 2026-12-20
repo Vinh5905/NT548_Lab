@@ -1,0 +1,60 @@
+{
+  "cloudformation": {
+    "name": "nt548-bai2-cloudformation-deploy-role",
+    "path": "/",
+    "inline": [
+      "nt548-bai2-nested-stack-pass-role",
+      "nt548-bai2-cloudformation-deploy-permissions"
+    ],
+    "managed": []
+  },
+  "eventbridge": {
+    "name": "cwe-role-ap-southeast-1-nt548-bai2-cfn-pipeline",
+    "path": "/service-role/",
+    "inline": [],
+    "managed": [
+      {
+        "name": "start-pipeline-execution-ap-southeast-1-nt548-bai2-cfn-pipeline",
+        "path": "/service-role/"
+      }
+    ]
+  },
+  "codepipeline": {
+    "name": "AWSCodePipelineServiceRole-ap-southeast-1-nt548-bai2-cfn-pipeli",
+    "path": "/service-role/",
+    "inline": [
+      "nt548-bai2-pipeline-deploy-permissions"
+    ],
+    "managed": [
+      {
+        "name": "CodePipeline-CodeCommit-ap-southeast-1-nt548-bai2-cfn-pipeline",
+        "path": "/service-role/"
+      },
+      {
+        "name": "CodePipeline-CodeBuild-ap-southeast-1-nt548-bai2-cfn-pipeline",
+        "path": "/service-role/"
+      },
+      {
+        "name": "AWSCodePipelineServiceRole-ap-southeast-1-nt548-bai2-cfn-pipeline",
+        "path": "/service-role/"
+      }
+    ]
+  },
+  "codebuild": {
+    "name": "codebuild-nt548-bai2-cfn-build-service-role",
+    "path": "/service-role/",
+    "inline": [
+      "nt548-bai2-build-permissions"
+    ],
+    "managed": [
+      {
+        "name": "CodeBuildCloudWatchLogsPolicy-nt548-bai2-cfn-build-ap-southeast-1",
+        "path": "/service-role/"
+      },
+      {
+        "name": "CodeBuildBasePolicy-nt548-bai2-cfn-build-ap-southeast-1",
+        "path": "/service-role/"
+      }
+    ]
+  }
+}

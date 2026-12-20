@@ -1,0 +1,17 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Resource": [
+        "arn:aws:logs:ap-southeast-1:947856326077:log-group:/aws/codebuild/nt548-bai2-cfn-build",
+        "arn:aws:logs:ap-southeast-1:947856326077:log-group:/aws/codebuild/nt548-bai2-cfn-build:*"
+      ],
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ]
+    }
+  ]
+}

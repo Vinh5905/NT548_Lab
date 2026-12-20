@@ -1,0 +1,17 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Action": [
+        "codebuild:BatchGetBuilds",
+        "codebuild:StartBuild",
+        "codebuild:BatchGetBuildBatches",
+        "codebuild:StartBuildBatch"
+      ],
+      "Resource": [
+        "arn:aws:codebuild:*:947856326077:project/nt548-bai2-cfn-build"
+      ],
+      "Effect": "Allow"
+    }
+  ]
+}
