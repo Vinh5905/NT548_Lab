@@ -1,0 +1,161 @@
+pipeline {
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+        skipDefaultCheckout()
+        timeout(time: 20, unit: 'MINUTES')
+    }
+
+    environment {
+        IMAGE_TAG = "ci-${env.BUILD_NUMBER}"
+        KUBE_NAMESPACE = 'lab02-3'
+        AWS_REGION = 'ap-southeast-1'
+        ECR_USER_REPOSITORY = 'nt548/lab02-3-user'
+        ECR_ORDER_REPOSITORY = 'nt548/lab02-3-order'
+        SONAR_HOST_URL = 'http://lab02-3-sonarqube:9000'
+        SONAR_SCANNER_IMAGE = 'sonarsource/sonar-scanner-cli@sha256:8bb84373f00346f9a579adb7ccb2999f8cd050ab7167fa9ae08a16069de03c84'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                deleteDir()
+                checkout scm
+                sh 'git log -1 --oneline'
+            }
+        }
+
+        stage('Test Flask APIs') {
+            steps {
+                sh '''
+                    set -eu
+                    python3 -m venv .venv
+                    .venv/bin/python -m pip install \\
+                        -r services/user_service/requirements.txt \\
+                        -r services/order_service/requirements.txt \\
+                        -r requirements-test.txt
+                    mkdir -p reports
+                    .venv/bin/python -m pytest -v --junitxml=reports/pytest.xml \\
+                        --cov --cov-report=xml:reports/coverage.xml
+                '''
+                archiveArtifacts 'reports/coverage.xml'
+            }
+            post {
+                always {
+                    junit 'reports/pytest.xml'
+                }
+            }
+        }
+
+        stage('SonarQube Quality Gate') {
+            steps {
+                withCredentials([string(credentialsId: 'lab02-3-sonar-token', variable: 'SONAR_TOKEN')]) {
+                    sh '''
+                        set -eu
+                        set +x
+                        test -s reports/coverage.xml
+                        docker run --rm --network lab02-3-sonar \\
+                            --user "$(id -u):$(id -g)" \\
+                            --env SONAR_HOST_URL --env SONAR_TOKEN \\
+                            --env SONAR_USER_HOME=/tmp/.sonar \\
+                            --mount "type=bind,source=$WORKSPACE,target=/usr/src" \\
+                            --workdir /usr/src \\
+                            "$SONAR_SCANNER_IMAGE" \\
+                            -Dsonar.projectBaseDir=/usr/src \\
+                            -Dsonar.working.directory=/usr/src/.scannerwork \\
+                            -Dsonar.buildString="$BUILD_TAG" \\
+                            -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300
+                    '''
+                }
+            }
+        }
+
+        stage('Build Docker Images') {
+            steps {
+                script {
+                    def account = sh(
+                        script: 'aws sts get-caller-identity --region "$AWS_REGION" --query Account --output text',
+                        returnStdout: true
+                    ).trim()
+                    if (!(account ==~ /[0-9]{12}/)) {
+                        error 'Could not resolve an AWS account for ECR.'
+                    }
+                    env.ECR_REGISTRY = "${account}.dkr.ecr.${env.AWS_REGION}.amazonaws.com"
+                }
+                sh '''
+                    set -eu
+                    docker build --progress=plain -f Dockerfile.user -t "$ECR_REGISTRY/$ECR_USER_REPOSITORY:$IMAGE_TAG" .
+                    docker build --progress=plain -f Dockerfile.order -t "$ECR_REGISTRY/$ECR_ORDER_REPOSITORY:$IMAGE_TAG" .
+                '''
+            }
+        }
+
+        stage('Push Images to ECR') {
+            steps {
+                sh '''#!/usr/bin/env bash
+                    set -euo pipefail
+                    export DOCKER_CONFIG
+                    DOCKER_CONFIG=$(mktemp -d)
+                    trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+                    aws ecr get-login-password --region "$AWS_REGION" |
+                        docker login --username AWS --password-stdin "$ECR_REGISTRY"
+                    for repository in "$ECR_USER_REPOSITORY" "$ECR_ORDER_REPOSITORY"; do
+                        docker push "$ECR_REGISTRY/$repository:$IMAGE_TAG"
+                        aws ecr describe-images --region "$AWS_REGION" --repository-name "$repository" \\
+                            --image-ids "imageTag=$IMAGE_TAG" \\
+                            --query 'imageDetails[0].{Repository:repositoryName,Tags:imageTags,Digest:imageDigest}' \\
+                            --output json
+                    done
+                '''
+            }
+        }
+
+        stage('Deploy to K3s') {
+            steps {
+                sh '''
+                    set -eu
+                    mkdir -p .k8s-ci
+                    cp k8s/user.yaml k8s/order.yaml .k8s-ci/
+                '''
+                writeFile file: '.k8s-ci/kustomization.yaml', text: """apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ${env.KUBE_NAMESPACE}
+resources:
+  - user.yaml
+  - order.yaml
+images:
+  - name: lab02_3-user-service
+    newName: ${env.ECR_REGISTRY}/${env.ECR_USER_REPOSITORY}
+    newTag: ${env.IMAGE_TAG}
+  - name: lab02_3-order-service
+    newName: ${env.ECR_REGISTRY}/${env.ECR_ORDER_REPOSITORY}
+    newTag: ${env.IMAGE_TAG}
+patches:
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent
+"""
+                sh '''
+                    set -eu
+                    kubectl -n "$KUBE_NAMESPACE" apply --dry-run=server -k .k8s-ci
+                    kubectl -n "$KUBE_NAMESPACE" apply -k .k8s-ci
+                '''
+            }
+        }
+
+        stage('Verify Rollout') {
+            steps {
+                sh '''
+                    set -eu
+                    kubectl -n "$KUBE_NAMESPACE" rollout status deployment/lab02-3-user --timeout=180s
+                    kubectl -n "$KUBE_NAMESPACE" rollout status deployment/lab02-3-order --timeout=180s
+                    kubectl -n "$KUBE_NAMESPACE" get deployments,pods,services
+                '''
+            }
+        }
+    }
+}
