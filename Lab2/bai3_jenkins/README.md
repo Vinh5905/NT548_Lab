@@ -3,12 +3,12 @@
 Hai service mẫu chạy trên K3s một node tại EC2 Ubuntu 24.04 ở Singapore (`ap-southeast-1`). Jenkins chạy pytest, gửi coverage cho SonarQube, chờ Quality Gate, rồi build và đẩy hai image lên Amazon ECR. K3s kéo image từ ECR và Jenkins kiểm tra rollout của cả hai Deployment.
 
 - User Service tạo và truy vấn user trên cổng `5001`.
-- Order Service tạo và truy vấn đơn hàng trên cổng `5002`, rồi gọi User Service để lấy tên và email theo `user_id`.
+- Order Service chạy trên cổng `5002`. Khi tạo đơn hàng, dịch vụ gọi User Service để lấy tên và email theo `user_id`.
 - Hai service lưu dữ liệu mẫu trong bộ nhớ. Pod mới sau rollout bắt đầu với dữ liệu rỗng.
 
 Mã ứng dụng lấy từ [Flask Microservices API](https://github.com/nikamurkaa/flask-microservices-api). Giữ [giấy phép MIT gốc](LICENSE) khi phân phối mã. Dockerfile, bộ test, Terraform, manifest và pipeline được bổ sung cho bài lab.
 
-## Kiến trúc và trạng thái bài lab
+## Kiến trúc triển khai
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,7 @@ flowchart LR
   H --> I[User Service]
 ```
 
-Build #5 trên EC2 hoàn thành 7 stage trong khoảng 100 giây. Cả 4 test đều đạt, coverage toàn dự án là 79,4%. Quality Gate kiểm tra một điều kiện và ghi nhận 0 vi phạm mới. Sau khi thu minh chứng, EC2, đĩa gốc và các image trên ECR đã được xóa. Hai kho ECR được giữ trống. Tag `ci-5` bên dưới là ví dụ từ lần chạy này.
+Jenkins gắn tag theo số build. Các lệnh kiểm tra bên dưới dùng ví dụ `ci-5` cho build số 5.
 
 ### Cách sử dụng hướng dẫn
 
@@ -70,7 +70,7 @@ New-Item -ItemType Directory -Force '.local/Lab02/terraform-bai3' | Out-Null
 Push-Location 'Lab2/bai3_jenkins/infra'
 terraform init
 terraform validate
-terraform plan -out=../../../.local/Lab02/terraform-bai3/cau3.tfplan
+terraform plan '-out=../../../.local/Lab02/terraform-bai3/cau3.tfplan'
 ```
 
 ### 1.3. Tạo máy và kiểm tra kết nối
@@ -567,7 +567,7 @@ Chọn **Save → Build Now**, mở số build vừa tạo rồi chọn **Consol
 | Deploy to K3s | Sao chép `k8s/user.yaml` và `k8s/order.yaml` vào `.k8s-ci`, tạo Kustomization dùng URI ECR và `IfNotPresent`, kiểm tra bằng dry-run rồi áp dụng. |
 | Verify Rollout | Chờ tối đa 180 giây cho mỗi Deployment. Cả hai phải hiện `successfully rolled out` và cuối log phải có `Finished: SUCCESS`. |
 
-`k8s-aws/` phục vụ lần triển khai thủ công với image tag `ec2`. Pipeline tự tạo cấu hình cho từng build, vì vậy không áp dụng lại manifest thủ công sau khi Jenkins đã triển khai. Kết quả Quality Gate phụ thuộc mốc so sánh mã mới. Coverage toàn dự án và số điều kiện được đánh giá có thể khác Build #5.
+`k8s-aws/` phục vụ lần triển khai thủ công với image tag `ec2`. Pipeline tự tạo cấu hình cho từng build, vì vậy không áp dụng lại manifest thủ công sau khi Jenkins đã triển khai. Kết quả Quality Gate phụ thuộc mốc so sánh mã mới.
 
 ## 7. Chạy mã nguồn và kiểm tra triển khai
 
@@ -642,7 +642,7 @@ Khi nghỉ, có thể dừng EC2 qua Console hoặc `aws ec2 stop-instances --in
 
 ## 8. Dọn tài nguyên sau khi hoàn thành
 
-1. Lưu log, ảnh và kết quả test cần nộp. Dừng job đang chạy và đóng các phiên port-forward. Kiểm tra đúng tài khoản bằng `aws sts get-caller-identity` với từng profile và xác nhận vùng Singapore.
+1. Dừng job đang chạy và đóng các phiên port-forward. Kiểm tra đúng tài khoản bằng `aws sts get-caller-identity` với từng profile và xác nhận vùng Singapore.
 2. Nếu chỉ tạm nghỉ, dừng EC2. Đĩa EBS và image ECR vẫn được lưu. Nếu kết thúc lab, kiểm tra tag và digest trong từng kho ở mục 2 bằng `aws ecr describe-images`. Trong ECR Console, xóa các image thuộc lab, kể cả manifest không gắn tag còn lại của các build đó. Kiểm tra lại bằng `aws ecr list-images` cho từng kho. Không xóa image của nhóm khác.
 3. Nếu muốn gỡ toàn bộ stack, kiểm tra inline policy `NT548-Lab02-Cau3-ECR-PushPull` trên role `lab02-3-ec2-ssm`. Policy được tạo ngoài Terraform ở mục 2. Chỉ gỡ policy này khi role không còn được sử dụng và đã xác nhận đúng tài khoản.
 4. Từ gốc repo, dùng profile có quyền gỡ stack. Kiểm tra danh sách tài nguyên trước khi xác nhận. Việc hủy EC2 sẽ xóa cả đĩa gốc chứa dữ liệu Jenkins, SonarQube và K3s.
