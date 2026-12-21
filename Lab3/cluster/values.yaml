@@ -1,0 +1,37 @@
+fullnameOverride: lab3
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+prometheus:
+  prometheusSpec:
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    retention: 24h
+    serviceMonitorSelector:
+      matchLabels: {release: monitoring}
+    ruleSelector:
+      matchLabels: {release: monitoring}
+alertmanager:
+  alertmanagerSpec:
+    useExistingSecret: true
+    configSecret: lab3-alertmanager-config
+    secrets: [lab3-notify]
+grafana:
+  defaultDashboardsEnabled: false
+  admin:
+    existingSecret: lab3-grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  sidecar:
+    datasources:
+      uid: prometheus
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: monitoring

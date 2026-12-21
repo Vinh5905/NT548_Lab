@@ -1,0 +1,5 @@
+**
+!Lab2/bai3_jenkins/services/**/*.py
+!Lab2/bai3_jenkins/services/__init__.py
+!Lab3/app/*.py
+!Lab3/app/requirements.txt

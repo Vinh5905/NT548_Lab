@@ -1,0 +1,50 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: lab3-services
+  namespace: monitoring
+  labels: {release: monitoring}
+spec:
+  namespaceSelector:
+    matchNames: [lab3-app]
+  selector:
+    matchLabels: {monitoring: enabled}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: lab3-alerts
+  namespace: monitoring
+  labels: {release: monitoring}
+spec:
+  groups:
+    - name: lab3
+      rules:
+        - alert: Lab3ServiceDown
+          expr: >-
+            max by (deployment) (kube_deployment_status_replicas_available{namespace="lab3-app"}) == 0
+          for: 1m
+          labels: {severity: critical, lab: lab3}
+          annotations:
+            summary: "No ready replica on {{ $labels.deployment }}"
+            description: "lab3-app/{{ $labels.deployment }}: No ready replica for 1 minute (value={{ $value }})."
+        - alert: Lab3HighErrorRate
+          expr: >-
+            (sum by (service) (rate(http_requests_total{namespace="lab3-app",status=~"5.."}[1m])) or 0 * sum by (service) (rate(http_requests_total{namespace="lab3-app"}[1m]))) / clamp_min(sum by (service) (rate(http_requests_total{namespace="lab3-app"}[1m])), 0.000001) > 0.2
+          for: 1m
+          labels: {severity: warning, lab: lab3}
+          annotations:
+            summary: "HTTP 5xx above 20% on {{ $labels.service }}"
+            description: "lab3-app/{{ $labels.service }}: HTTP 5xx above 20% for 1 minute (value={{ $value }})."
+        - alert: Lab3HighLatency
+          expr: >-
+            histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket{namespace="lab3-app"}[1m]))) > 1
+          for: 1m
+          labels: {severity: warning, lab: lab3}
+          annotations:
+            summary: "P95 latency above 1 second on {{ $labels.service }}"
+            description: "lab3-app/{{ $labels.service }}: P95 latency above 1 second for 1 minute (value={{ $value }})."

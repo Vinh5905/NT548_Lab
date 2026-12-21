@@ -1,0 +1,53 @@
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: lab3-selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: monitoring
+  namespace: monitoring
+  annotations:
+    cert-manager.io/cluster-issuer: lab3-selfsigned
+spec:
+  ingressClassName: cilium
+  tls:
+    - secretName: lab3-tls
+      hosts:
+        - prometheus.lab3.test
+        - alertmanager.lab3.test
+        - grafana.lab3.test
+  rules:
+    - host: prometheus.lab3.test
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: lab3-prometheus
+                port:
+                  number: 9090
+    - host: alertmanager.lab3.test
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: lab3-alertmanager
+                port:
+                  number: 9093
+    - host: grafana.lab3.test
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: monitoring-grafana
+                port:
+                  number: 80
